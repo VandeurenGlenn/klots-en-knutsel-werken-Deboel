@@ -17,3 +17,4 @@ import "./components/kk-game-screw.js";
 import "./components/kk-game-platform.js";
 import "./components/kk-game-saw.js";
 import "./components/kk-game-paint.js";
+import "./components/kk-game-pacman.js";

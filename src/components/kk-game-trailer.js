@@ -328,6 +328,9 @@ class KkGameTrailer extends HTMLElement {
     this.crafterSlow = 0;
 
     this.flashUntil = 0;
+    this._lastRenderAt = 0;
+    this._frameInterval = 1000 / 60;
+    this._ratio = 1;
   }
 
   connectedCallback() {
@@ -347,7 +350,7 @@ class KkGameTrailer extends HTMLElement {
     // Mascotte naast de Ford voor tekstballonnen en animatie
     // Geen extra mascotte, alleen tekstballon en geluid
     this.robby = null;
-    this.robbySound = new Audio("assets/robby-speak.mp3");
+    this.robbySound = null;
     // Maak een tekstballon naast de truck
     this.speechBubble = document.createElement("div");
     this.speechBubble.style.position = "absolute";
@@ -367,6 +370,7 @@ class KkGameTrailer extends HTMLElement {
 
     this.scoreboard.setAttribute("lives", String(this.lives));
     this.cargoEl.textContent = String(this.cargo);
+    this._ratio = this.ratio();
 
     this.onKeyDown = (e) => this.handleKey(e, true);
     this.onKeyUp = (e) => this.handleKey(e, false);
@@ -392,6 +396,10 @@ class KkGameTrailer extends HTMLElement {
     this.stage.addEventListener("pointerdown", this.onPointer);
     window.addEventListener("keydown", this.onKeyDown);
     window.addEventListener("keyup", this.onKeyUp);
+    this.onResize = () => {
+      this._ratio = this.ratio();
+    };
+    window.addEventListener("resize", this.onResize);
     this.gasBtn.addEventListener("pointerdown", this.onGasDown);
     this.gasBtn.addEventListener("pointerup", this.onGasUp);
     this.gasBtn.addEventListener("pointerleave", this.onGasUp);
@@ -409,6 +417,7 @@ class KkGameTrailer extends HTMLElement {
     clearInterval(this.tickTimer);
     window.removeEventListener("keydown", this.onKeyDown);
     window.removeEventListener("keyup", this.onKeyUp);
+    window.removeEventListener("resize", this.onResize);
     this.gasBtn?.removeEventListener("pointerdown", this.onGasDown);
     this.gasBtn?.removeEventListener("pointerup", this.onGasUp);
     this.gasBtn?.removeEventListener("pointerleave", this.onGasUp);
@@ -420,6 +429,7 @@ class KkGameTrailer extends HTMLElement {
   start() {
     this.running = true;
     this.lastFrame = performance.now();
+    this._lastRenderAt = this.lastFrame;
     this.rafId = requestAnimationFrame((t) => this.tick(t));
     this.tickTimer = setInterval(() => {
       this.time += 1;
@@ -546,6 +556,11 @@ class KkGameTrailer extends HTMLElement {
 
   tick(now) {
     if (!this.running) return;
+    if (now - this._lastRenderAt < this._frameInterval) {
+      this.rafId = requestAnimationFrame((t) => this.tick(t));
+      return;
+    }
+    this._lastRenderAt = now;
     const dt = Math.min(0.05, (now - this.lastFrame) / 1000);
     this.lastFrame = now;
 
@@ -574,6 +589,7 @@ class KkGameTrailer extends HTMLElement {
     const predictedCrafterY = this.truckY - this.crafterGap;
     let avoidShift = 0;
     for (const o of this.obstacles) {
+      if (!o) continue;
       const dy = o.y - predictedCrafterY;
       if (dy < -220 || dy > 90) continue;
       const dxToCrafter = o.x - this.crafterX;
@@ -662,15 +678,11 @@ class KkGameTrailer extends HTMLElement {
           Math.floor(Math.random() * ROBBY_CARGO_QUOTES.length)
         ];
       this.showSpeechBubble(quote);
-      if (this.robbySound) {
-        this.robbySound.currentTime = 0;
-        this.robbySound.play();
-      }
       if (this.cargo <= 0) return this.end("lostCargo");
     }
 
     // Plaats truck + trailer
-    const r = this.ratio();
+    const r = this._ratio;
     this.truck.style.left = `${(this.truckX - 35) * r}px`;
     this.truck.style.top = `${(this.truckY - 55) * r}px`;
     this.truck.style.width = `${70 * r}px`;
@@ -734,6 +746,10 @@ class KkGameTrailer extends HTMLElement {
     // Update obstakels
     for (let i = this.obstacles.length - 1; i >= 0; i--) {
       const o = this.obstacles[i];
+      if (!o || !o.el) {
+        this.obstacles.splice(i, 1);
+        continue;
+      }
       o.y += scrollSpeed * dt;
       o.el.style.left = `${o.x * r}px`;
       o.el.style.top = `${o.y * r}px`;
@@ -813,10 +829,6 @@ class KkGameTrailer extends HTMLElement {
     const quote =
       ROBBY_HIT_QUOTES[Math.floor(Math.random() * ROBBY_HIT_QUOTES.length)];
     this.showSpeechBubble(quote);
-    if (this.robbySound) {
-      this.robbySound.currentTime = 0;
-      this.robbySound.play();
-    }
     if (this.lives <= 0) return this.end("crash");
   }
 

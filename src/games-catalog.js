@@ -88,4 +88,11 @@ export const GAMES = [
     title: "Verf-mors",
     blurb: "Breng de verf naar de juiste muur zonder te morsen.",
   },
+  {
+    id: "pacman",
+    tag: "kk-game-pacman",
+    emoji: "🟡",
+    title: "Pacman Robby",
+    blurb: "Robby eet boutjes in het doolhof, terwijl Giant 2700HD hem jaagt.",
+  },
 ];
