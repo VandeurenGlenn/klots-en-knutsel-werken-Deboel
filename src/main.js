@@ -1,0 +1,19 @@
+import "./components/kk-app.js";
+import "./components/kk-home.js";
+import "./components/kk-shell.js";
+import "./components/kk-scoreboard.js";
+import "./components/kk-robby.js";
+
+// Mini-games
+import "./components/kk-game-catch.js";
+import "./components/kk-game-whack.js";
+import "./components/kk-game-memory.js";
+import "./components/kk-game-bees.js";
+import "./components/kk-game-trailer.js";
+import "./components/kk-game-repair.js";
+import "./components/kk-game-ladder.js";
+import "./components/kk-game-wall.js";
+import "./components/kk-game-screw.js";
+import "./components/kk-game-platform.js";
+import "./components/kk-game-saw.js";
+import "./components/kk-game-paint.js";

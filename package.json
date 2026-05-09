@@ -1,0 +1,9 @@
+{
+  "name": "klots-en-knutsel-werken-deboel",
+  "version": "0.2.0",
+  "private": true,
+  "description": "Mini-game 'Robby Deboel — Handig maar onhandig!' built with vanilla JS web components.",
+  "scripts": {
+    "start": "npx --yes serve ."
+  }
+}
