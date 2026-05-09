@@ -331,6 +331,13 @@ class KkGameTrailer extends HTMLElement {
     this._lastRenderAt = 0;
     this._frameInterval = 1000 / 60;
     this._ratio = 1;
+
+    this.audioCtx = null;
+    this.audioUnlocked = false;
+    this.engineOsc = null;
+    this.engineGain = null;
+    this.engineLfo = null;
+    this.engineLfoGain = null;
   }
 
   connectedCallback() {
@@ -350,7 +357,6 @@ class KkGameTrailer extends HTMLElement {
     // Mascotte naast de Ford voor tekstballonnen en animatie
     // Geen extra mascotte, alleen tekstballon en geluid
     this.robby = null;
-    this.robbySound = null;
     // Maak een tekstballon naast de truck
     this.speechBubble = document.createElement("div");
     this.speechBubble.style.position = "absolute";
@@ -375,6 +381,7 @@ class KkGameTrailer extends HTMLElement {
     this.onKeyDown = (e) => this.handleKey(e, true);
     this.onKeyUp = (e) => this.handleKey(e, false);
     this.onPointer = (e) => this.handlePointer(e);
+    this.onAudioUnlock = () => this.unlockAudio();
     this.onGasDown = () => {
       this.drive.accel = true;
       this.updateDriveButtons();
@@ -394,7 +401,9 @@ class KkGameTrailer extends HTMLElement {
 
     this.stage.addEventListener("pointermove", this.onPointer);
     this.stage.addEventListener("pointerdown", this.onPointer);
+    this.stage.addEventListener("pointerdown", this.onAudioUnlock);
     window.addEventListener("keydown", this.onKeyDown);
+    window.addEventListener("keydown", this.onAudioUnlock);
     window.addEventListener("keyup", this.onKeyUp);
     this.onResize = () => {
       this._ratio = this.ratio();
@@ -416,14 +425,22 @@ class KkGameTrailer extends HTMLElement {
     cancelAnimationFrame(this.rafId);
     clearInterval(this.tickTimer);
     window.removeEventListener("keydown", this.onKeyDown);
+    window.removeEventListener("keydown", this.onAudioUnlock);
     window.removeEventListener("keyup", this.onKeyUp);
     window.removeEventListener("resize", this.onResize);
+    this.stage?.removeEventListener("pointerdown", this.onAudioUnlock);
     this.gasBtn?.removeEventListener("pointerdown", this.onGasDown);
     this.gasBtn?.removeEventListener("pointerup", this.onGasUp);
     this.gasBtn?.removeEventListener("pointerleave", this.onGasUp);
     this.brakeBtn?.removeEventListener("pointerdown", this.onBrakeDown);
     this.brakeBtn?.removeEventListener("pointerup", this.onBrakeUp);
     this.brakeBtn?.removeEventListener("pointerleave", this.onBrakeUp);
+    this.stopEngineSound();
+    if (this.audioCtx && this.audioCtx.state !== "closed") {
+      this.audioCtx.close();
+    }
+    this.audioCtx = null;
+    this.audioUnlocked = false;
   }
 
   start() {
@@ -440,6 +457,7 @@ class KkGameTrailer extends HTMLElement {
   end(reason) {
     if (!this.running) return;
     this.running = false;
+    this.stopEngineSound();
     cancelAnimationFrame(this.rafId);
     clearInterval(this.tickTimer);
     for (const o of this.obstacles) o.el.remove();
@@ -498,6 +516,136 @@ class KkGameTrailer extends HTMLElement {
 
   ratio() {
     return (this.stage.getBoundingClientRect().width || W) / W;
+  }
+
+  ensureAudioContext() {
+    if (this.audioCtx) return this.audioCtx;
+    const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+    if (!AudioContextClass) return null;
+    this.audioCtx = new AudioContextClass();
+    return this.audioCtx;
+  }
+
+  unlockAudio() {
+    const ctx = this.ensureAudioContext();
+    if (!ctx) return;
+    if (ctx.state === "suspended") {
+      ctx.resume().catch(() => {});
+    }
+    this.audioUnlocked = true;
+    this.startEngineSound();
+  }
+
+  startEngineSound() {
+    const ctx = this.ensureAudioContext();
+    if (!ctx || !this.audioUnlocked || this.engineOsc) return;
+    if (ctx.state !== "running") return;
+
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    const lfo = ctx.createOscillator();
+    const lfoGain = ctx.createGain();
+
+    osc.type = "sawtooth";
+    osc.frequency.setValueAtTime(62, ctx.currentTime);
+    gain.gain.setValueAtTime(0.0001, ctx.currentTime);
+
+    lfo.type = "triangle";
+    lfo.frequency.setValueAtTime(13, ctx.currentTime);
+    lfoGain.gain.setValueAtTime(3, ctx.currentTime);
+
+    lfo.connect(lfoGain);
+    lfoGain.connect(osc.frequency);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+
+    osc.start();
+    lfo.start();
+
+    this.engineOsc = osc;
+    this.engineGain = gain;
+    this.engineLfo = lfo;
+    this.engineLfoGain = lfoGain;
+  }
+
+  updateEngineSound() {
+    const ctx = this.audioCtx;
+    if (!ctx || !this.audioUnlocked || ctx.state !== "running") return;
+    if (!this.engineOsc) this.startEngineSound();
+    if (!this.engineOsc || !this.engineGain || !this.engineLfoGain) return;
+
+    const now = ctx.currentTime;
+    const speedNorm = Math.max(0, Math.min(1, this.speedKmh / 138));
+    const accelBoost = this.drive.accel ? 1 : 0;
+    const brakeDamp = this.drive.brake ? 0.8 : 1;
+    const targetFreq = (52 + speedNorm * 88 + accelBoost * 12) * brakeDamp;
+    const targetVol =
+      Math.max(0.008, 0.01 + speedNorm * 0.03 + accelBoost * 0.006) * brakeDamp;
+    const targetVibe = 2 + speedNorm * 4;
+
+    this.engineOsc.frequency.setTargetAtTime(targetFreq, now, 0.06);
+    this.engineGain.gain.setTargetAtTime(targetVol, now, 0.08);
+    this.engineLfoGain.gain.setTargetAtTime(targetVibe, now, 0.09);
+  }
+
+  stopEngineSound() {
+    const ctx = this.audioCtx;
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    if (this.engineGain) {
+      this.engineGain.gain.setTargetAtTime(0.0001, now, 0.05);
+    }
+    if (this.engineOsc) {
+      try {
+        this.engineOsc.stop(now + 0.12);
+      } catch {}
+      this.engineOsc.disconnect();
+    }
+    if (this.engineLfo) {
+      try {
+        this.engineLfo.stop(now + 0.12);
+      } catch {}
+      this.engineLfo.disconnect();
+    }
+    this.engineLfoGain?.disconnect();
+    this.engineGain?.disconnect();
+
+    this.engineOsc = null;
+    this.engineGain = null;
+    this.engineLfo = null;
+    this.engineLfoGain = null;
+  }
+
+  playRobbyBeep(preset = "hit") {
+    const ctx = this.ensureAudioContext();
+    if (!ctx || !this.audioUnlocked) return;
+    if (ctx.state !== "running") return;
+
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+
+    if (preset === "cargo") {
+      osc.type = "triangle";
+      osc.frequency.setValueAtTime(520, now);
+      osc.frequency.exponentialRampToValueAtTime(330, now + 0.16);
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.exponentialRampToValueAtTime(0.05, now + 0.01);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.18);
+    } else {
+      osc.type = "square";
+      osc.frequency.setValueAtTime(240, now);
+      osc.frequency.exponentialRampToValueAtTime(180, now + 0.1);
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.exponentialRampToValueAtTime(0.07, now + 0.01);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.12);
+    }
+
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.2);
   }
 
   spawn(difficulty) {
@@ -573,6 +721,7 @@ class KkGameTrailer extends HTMLElement {
       this.speedKmh += (66 - this.speedKmh) * 0.45 * dt;
     }
     this.speedKmh = Math.max(0, Math.min(138, this.speedKmh));
+    this.updateEngineSound();
     this.speedEl.textContent = String(Math.floor(this.speedKmh));
     // Logische "scroll"-snelheid in px/s (gaat van ~180 tot ~420)
     const scrollSpeed = 120 + this.speedKmh * 2;
@@ -678,6 +827,7 @@ class KkGameTrailer extends HTMLElement {
           Math.floor(Math.random() * ROBBY_CARGO_QUOTES.length)
         ];
       this.showSpeechBubble(quote);
+      this.playRobbyBeep("cargo");
       if (this.cargo <= 0) return this.end("lostCargo");
     }
 
@@ -829,6 +979,7 @@ class KkGameTrailer extends HTMLElement {
     const quote =
       ROBBY_HIT_QUOTES[Math.floor(Math.random() * ROBBY_HIT_QUOTES.length)];
     this.showSpeechBubble(quote);
+    this.playRobbyBeep("hit");
     if (this.lives <= 0) return this.end("crash");
   }
 
